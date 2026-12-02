@@ -46,24 +46,46 @@ const maxLink = l => Math.min(700, 350 + 40 * (l - 1)); // Lv10에서 최대 700
 const LVT = Array.from({ length: MAXLV }, (_, i) => ({ lv: i + 1, need: need(i + 1), sp: spd(i + 1), range: maxLink(i + 1) }));
 const ri = n => Math.floor(Math.random() * n);
 
-try {
-  const d = JSON.parse(fs.readFileSync(SAVE, 'utf8'));
-  if (d.nodes && d.nodes.length === P.length) {
-    nodes = d.nodes.map(norm);
-    for (const r of d.recs || []) {
-      const q = { ...r, online: false, conns: 0 };
-      if (q.lvl > MAXLV) { q.lvl = MAXLV; q.xp = 0; q.sp = spd(MAXLV); }
-      if (!q.bi) { q.bi = [q.barrier || 0, 0, 0, 0, 0]; q.ai = [q.attack || 0, 0, 0, 0, 0]; delete q.barrier; delete q.attack; }
-      players.set(r.token, q);
-    }
+function applyState(d) {
+  if (!d || !d.nodes || d.nodes.length !== P.length) return;
+  nodes = d.nodes.map(norm);
+  for (const r of d.recs || []) {
+    const q = { ...r, online: false, conns: 0 };
+    if (q.lvl > MAXLV) { q.lvl = MAXLV; q.xp = 0; q.sp = spd(MAXLV); }
+    if (!q.bi) { q.bi = [q.barrier || 0, 0, 0, 0, 0]; q.ai = [q.attack || 0, 0, 0, 0, 0]; delete q.barrier; delete q.attack; }
+    players.set(r.token, q);
   }
-  console.log('loaded', players.size, 'players');
-} catch (e) {}
-function save() {
-  try { fs.writeFileSync(SAVE, JSON.stringify({ nodes, recs: [...players.values()].map(r => ({ ...r, online: false, conns: 0 })) })); } catch (e) {}
+}
+try { applyState(JSON.parse(fs.readFileSync(SAVE, 'utf8'))); } catch (e) {}
+
+// 외부 저장소(Upstash Redis REST). 환경변수가 없으면 파일 저장만 쓴다.
+const R_URL = process.env.UPSTASH_REDIS_REST_URL, R_TOK = process.env.UPSTASH_REDIS_REST_TOKEN, R_KEY = 'territory:state';
+const useRemote = !!(R_URL && R_TOK && typeof fetch === 'function');
+const redis = async cmd => {
+  const res = await fetch(R_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + R_TOK, 'Content-Type': 'application/json' }, body: JSON.stringify(cmd) });
+  if (!res.ok) throw new Error('redis ' + res.status);
+  const j = await res.json(); if (j.error) throw new Error(j.error); return j.result;
+};
+async function loadRemote() {
+  for (let k = 0; k < 4; k++) {
+    try { const v = await redis(['GET', R_KEY]); if (v) applyState(JSON.parse(v)); console.log('remote state:', v ? 'loaded' : 'empty'); return; }
+    catch (e) { console.log('remote load failed:', e.message); await new Promise(r => setTimeout(r, 1500)); }
+  }
+  // 불러오지 못한 채 시작하면 빈 상태로 저장소를 덮어쓰게 되므로 시작하지 않는다.
+  console.log('remote unavailable, exiting to protect saved data'); process.exit(1);
+}
+let lastSaved = '', saving = false;
+async function save() {
+  const body = JSON.stringify({ nodes, recs: [...players.values()].map(r => ({ ...r, online: false, conns: 0 })) });
+  try { fs.writeFileSync(SAVE, body); } catch (e) {}
+  if (!useRemote || body === lastSaved || saving) return;
+  saving = true;
+  try { await redis(['SET', R_KEY, body]); lastSaved = body; } catch (e) { console.log('remote save failed:', e.message); }
+  saving = false;
 }
 setInterval(save, 30000);
-process.on('SIGTERM', () => { save(); process.exit(0); });
+process.on('SIGTERM', () => { Promise.race([save(), new Promise(r => setTimeout(r, 4000))]).then(() => process.exit(0)); });
+console.log('players loaded from file:', players.size, useRemote ? '(remote storage on)' : '(remote storage off)');
 
 const ccw = (a,b,c) => (c.y-a.y)*(b.x-a.x) > (b.y-a.y)*(c.x-a.x);
 const cross = (a,b,c,d) => ccw(a,c,d)!=ccw(b,c,d) && ccw(a,b,c)!=ccw(a,b,d);
@@ -258,4 +280,4 @@ wss.on('connection', ws => {
   ws.on('close', () => { if (ws.rec) { ws.rec.conns = Math.max(0, (ws.rec.conns || 1) - 1); if (ws.rec.conns === 0) ws.rec.online = false; } broadcast(); });
 });
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log('listening on ' + PORT));
+(useRemote ? loadRemote() : Promise.resolve()).then(() => server.listen(PORT, () => console.log('listening on ' + PORT)));
