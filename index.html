@@ -59,6 +59,12 @@ p{color:var(--mut);font-size:13px;margin:8px 0}
 .crow{margin-top:10px}.ct{color:var(--mut);font-size:12px}
 .hint{color:var(--mut);margin-top:6px;font-size:13px}
 button small{display:block;font-size:11px;color:var(--mut)}
+#chat{display:none;background:var(--card);border-radius:10px;padding:8px;margin-top:8px;font-size:13px}
+#clog{height:110px;overflow-y:auto;background:#0a0f1c;border-radius:8px;padding:6px 8px;line-height:1.5;word-break:break-all}
+#clog div{margin:1px 0}#clog .tm{color:#7fe3a2}
+#crow{display:flex;gap:6px;margin-top:6px}
+#cin{flex:1;min-width:0;background:#0a0f1c;color:var(--fg);border:1px solid #2c3858;border-radius:8px;padding:8px 10px;font-size:16px}
+#crow button{padding:8px 10px;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -84,6 +90,7 @@ button small{display:block;font-size:11px;color:var(--mut)}
 <div id="toast"></div>
 <canvas id="c" width="800" height="520"></canvas>
 <div id="panel">노드를 클릭하면 그곳으로 이동합니다. 맵은 드래그해서 둘러볼 수 있어요.</div>
+<div id="chat"><div id="clog"></div><form id="crow" autocomplete="off"><button type="button" id="cch">전체</button><input id="cin" maxlength="100" placeholder="메시지 입력"><button type="submit">보내기</button></form></div>
 <div id="join">
 <div style="font-size:18px">팀을 선택하세요</div>
 <input id="nm" maxlength="8" placeholder="닉네임">
@@ -289,6 +296,20 @@ function broadcast() {
       me: r ? { lvl: r.lvl, xp: r.xp, need: need(r.lvl), metal: r.metal, crystal: r.crystal, bi: r.bi, ai: r.ai, cd: r.cd, sp: r.sp, range: maxLink(r.lvl) } : null }));
   }
 }
+const chatLog = [];
+function chatMsg(ws, m) {
+  const r = ws.rec, now = Date.now();
+  if (now - (ws.lastChat || 0) < 700) return;
+  const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!text) return;
+  ws.lastChat = now;
+  const ch = m.ch == 'team' ? 'team' : 'all';
+  const msg = { t: 'chat', name: r.name, team: r.team, text, ch, ts: now };
+  if (ch == 'all') { chatLog.push(msg); if (chatLog.length > 30) chatLog.shift(); }
+  const s = JSON.stringify(msg);
+  for (const c of wss.clients) if (c.readyState === 1 && c.rec && (ch == 'all' || c.rec.team === r.team)) c.send(s);
+}
+const sendLog = ws => ws.send(JSON.stringify({ t: 'chatlog', log: chatLog }));
 wss.on('connection', ws => {
   ws.pid = Math.random().toString(36).slice(2, 10);
   ws.send(JSON.stringify({ t: 'init', P, W, H, TB, TA, NL, LVT, XPG, REW, CD }));
@@ -299,21 +320,22 @@ wss.on('connection', ws => {
       if (ws.rec) return;
       ws.token = m.token;
       const r = players.get(m.token);
-      if (r) { ws.rec = r; r.conns = (r.conns || 0) + 1; r.online = true; }
+      if (r) { ws.rec = r; r.conns = (r.conns || 0) + 1; r.online = true; sendLog(ws); }
     } else if (m.t == 'join') {
       if (ws.rec || !ws.token || (m.team != 1 && m.team != 2)) return;
       const i = startNode(m.team);
       const r = { token: ws.token, id: ws.pid, name: String(m.name || '플레이어').slice(0, 8), team: m.team,
         fx: P[i].x, fy: P[i].y, tx: P[i].x, ty: P[i].y, t0: 0, dest: i, sp: BASE_SP,
         lvl: 1, xp: 0, metal: 5, crystal: 1, bi: [0, 0, 0, 0, 0], ai: [0, 0, 0, 0, 0], cd: {}, online: true, conns: 1 };
-      players.set(ws.token, r); ws.rec = r;
+      players.set(ws.token, r); ws.rec = r; sendLog(ws);
     } else if (ws.rec && m.t == 'move') {
       const i = m.i | 0; if (i < 0 || i >= N) return;
       const p = ws.rec, q = posOf(p, Date.now());
       Object.assign(p, { fx: q.x, fy: q.y, tx: P[i].x, ty: P[i].y, t0: Date.now(), dest: i });
     } else if (ws.rec && m.t == 'act') {
       text = act(ws.rec, m.a, m.k);
-    } else return;
+    } else if (ws.rec && m.t == 'chat') { chatMsg(ws, m); return; }
+    else return;
     broadcast();
     if (text) ws.send(JSON.stringify({ t: 'msg', text }));
   });
@@ -338,6 +360,8 @@ function connect(){
  ws.onclose=()=>{$('mode').textContent='연결 끊김, 재연결 중…';me=null;setTimeout(connect,2000)};
  ws.onmessage=e=>{const m=JSON.parse(e.data);
   if(m.t=='msg'){toast(m.text);return}
+  if(m.t=='chat'){addChat(m);return}
+  if(m.t=='chatlog'){$('clog').innerHTML='';m.log.forEach(addChat);return}
   if(m.t=='init'){P=m.P;W=m.W;H=m.H;TB=m.TB||[];TA=m.TA||[];NL=m.NL||[];LVT=m.LVT||[];XPG=m.XPG||{};REW=m.REW||{};CDMS=m.CD||25000;return}
   uid=m.id;skew=m.now-Date.now();
   nodes=m.nodes.map(n=>Object.assign(blank(),n));
@@ -566,7 +590,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeHelp()});
 function setBal(closed){$('bal').classList.toggle('closed',closed);$('balT').setAttribute('aria-expanded',String(!closed));try{localStorage.setItem('tg_bal',closed?'1':'0')}catch(e){}}
 $('balT').onclick=()=>setBal(!$('bal').classList.contains('closed'));
 try{const v=localStorage.getItem('tg_bal');if(v==='1'||(v===null&&matchMedia('(pointer:coarse)').matches))setBal(true)}catch(e){}
-function loop(){draw();panel();requestAnimationFrame(loop)}
+let cch='all';
+function addChat(m){const l=$('clog'),near=l.scrollHeight-l.scrollTop-l.clientHeight<40,d=document.createElement('div'),n=document.createElement('b'),t=document.createElement('span');
+ if(m.ch=='team')d.className='tm';
+ n.textContent=(m.ch=='team'?'[팀] ':'')+m.name+': ';n.style.color=COL[m.team];t.textContent=m.text;d.append(n,t);l.append(d);
+ while(l.children.length>60)l.firstChild.remove();if(near)l.scrollTop=l.scrollHeight}
+$('cch').onclick=()=>{cch=cch=='all'?'team':'all';$('cch').textContent=cch=='all'?'전체':'팀'};
+$('crow').onsubmit=e=>{e.preventDefault();const v=$('cin').value.trim();if(v){send({t:'chat',text:v,ch:cch});$('cin').value=''}};
+function loop(){$('chat').style.display=me?'block':'none';draw();panel();requestAnimationFrame(loop)}
 layout();connect();requestAnimationFrame(loop);
 </script>
 </body>

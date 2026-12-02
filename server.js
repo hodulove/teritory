@@ -212,6 +212,20 @@ function broadcast() {
       me: r ? { lvl: r.lvl, xp: r.xp, need: need(r.lvl), metal: r.metal, crystal: r.crystal, bi: r.bi, ai: r.ai, cd: r.cd, sp: r.sp, range: maxLink(r.lvl) } : null }));
   }
 }
+const chatLog = [];
+function chatMsg(ws, m) {
+  const r = ws.rec, now = Date.now();
+  if (now - (ws.lastChat || 0) < 700) return;
+  const text = String(m.text || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!text) return;
+  ws.lastChat = now;
+  const ch = m.ch == 'team' ? 'team' : 'all';
+  const msg = { t: 'chat', name: r.name, team: r.team, text, ch, ts: now };
+  if (ch == 'all') { chatLog.push(msg); if (chatLog.length > 30) chatLog.shift(); }
+  const s = JSON.stringify(msg);
+  for (const c of wss.clients) if (c.readyState === 1 && c.rec && (ch == 'all' || c.rec.team === r.team)) c.send(s);
+}
+const sendLog = ws => ws.send(JSON.stringify({ t: 'chatlog', log: chatLog }));
 wss.on('connection', ws => {
   ws.pid = Math.random().toString(36).slice(2, 10);
   ws.send(JSON.stringify({ t: 'init', P, W, H, TB, TA, NL, LVT, XPG, REW, CD }));
@@ -222,21 +236,22 @@ wss.on('connection', ws => {
       if (ws.rec) return;
       ws.token = m.token;
       const r = players.get(m.token);
-      if (r) { ws.rec = r; r.conns = (r.conns || 0) + 1; r.online = true; }
+      if (r) { ws.rec = r; r.conns = (r.conns || 0) + 1; r.online = true; sendLog(ws); }
     } else if (m.t == 'join') {
       if (ws.rec || !ws.token || (m.team != 1 && m.team != 2)) return;
       const i = startNode(m.team);
       const r = { token: ws.token, id: ws.pid, name: String(m.name || '플레이어').slice(0, 8), team: m.team,
         fx: P[i].x, fy: P[i].y, tx: P[i].x, ty: P[i].y, t0: 0, dest: i, sp: BASE_SP,
         lvl: 1, xp: 0, metal: 5, crystal: 1, bi: [0, 0, 0, 0, 0], ai: [0, 0, 0, 0, 0], cd: {}, online: true, conns: 1 };
-      players.set(ws.token, r); ws.rec = r;
+      players.set(ws.token, r); ws.rec = r; sendLog(ws);
     } else if (ws.rec && m.t == 'move') {
       const i = m.i | 0; if (i < 0 || i >= N) return;
       const p = ws.rec, q = posOf(p, Date.now());
       Object.assign(p, { fx: q.x, fy: q.y, tx: P[i].x, ty: P[i].y, t0: Date.now(), dest: i });
     } else if (ws.rec && m.t == 'act') {
       text = act(ws.rec, m.a, m.k);
-    } else return;
+    } else if (ws.rec && m.t == 'chat') { chatMsg(ws, m); return; }
+    else return;
     broadcast();
     if (text) ws.send(JSON.stringify({ t: 'msg', text }));
   });
