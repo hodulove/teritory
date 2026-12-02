@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>노드 점령 RPG</title>
+<style>
+:root{--bg:#0e1424;--fg:#e6ebf5;--card:#171f36;--mut:#8a95b3;--red:#ff5c5c;--blue:#4da3ff;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Noto Sans KR",system-ui,sans-serif}
+.w{max-width:860px;margin:0 auto;padding:12px;position:relative}
+h1{font-size:18px;margin:4px 0 8px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;font-size:14px;align-items:center}
+.bar div{background:var(--card);padding:6px 10px;border-radius:8px}
+.r{color:var(--red)}.b{color:var(--blue)}
+button{background:var(--card);color:var(--fg);border:1px solid #2c3858;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+canvas{width:100%;display:block;background:#0a0f1c;border-radius:10px;touch-action:none}
+#panel{background:var(--card);border-radius:10px;padding:10px;margin-top:8px;min-height:64px;font-size:14px}
+#panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.xp{height:6px;background:#0a0f1c;border-radius:3px;overflow:hidden;width:90px;display:inline-block;vertical-align:middle}
+.xp i{display:block;height:100%;background:#f5c542}
+#join{position:absolute;inset:0;background:#0e1424ee;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:5;border-radius:10px}
+input{background:var(--card);color:var(--fg);border:1px solid #2c3858;border-radius:8px;padding:8px;font-size:15px;text-align:center}
+p{color:var(--mut);font-size:13px;margin:8px 0}
+</style>
+</head>
+<body>
+<div class="w">
+<h1>⚔️ 노드 점령 RPG</h1>
+<div class="bar">
+<div><span class="r">🔴 레드</span> 영역 <b id="ra">0</b> · 노드 <b id="rn">0</b></div>
+<div><span class="b">🔵 블루</span> 영역 <b id="ba">0</b> · 노드 <b id="bn">0</b></div>
+<div>Lv <b id="lv">1</b> <span class="xp"><i id="xb"></i></span></div>
+<div>🔩 <b id="mt">0</b> · 💎 <b id="cr">0</b> · 🛡️ <b id="ib">0</b> · 💥 <b id="ia">0</b></div>
+<div>속도 <b id="sp">50</b></div>
+<div id="mode">연결 중…</div>
+<button id="re">📍 내 위치</button>
+</div>
+<canvas id="c" width="800" height="520"></canvas>
+<div id="panel">노드를 클릭하면 그곳으로 이동합니다. 맵은 드래그해서 둘러볼 수 있어요.</div>
+<p>노드에 도착하면 재료를 수집할 수 있고(노드마다 25초 쿨다운), 우리 팀 노드에서는 보상이 훨씬 커요. 재료로 배리어와 공격 아이템을 제작하세요. 수집·점령·공격으로 경험치를 얻어 레벨업하면 이동속도와 공격력이 올라갑니다. 진행 상황은 이 브라우저에 저장된 정보로 이어져요.</p>
+<div id="join">
+<div style="font-size:18px">팀을 선택하세요</div>
+<input id="nm" maxlength="8" placeholder="닉네임">
+<div style="display:flex;gap:10px"><button id="jr" style="border-color:var(--red)">🔴 레드팀</button><button id="jb" style="border-color:var(--blue)">🔵 블루팀</button></div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const VW=800,VH=520,blank=()=>({o:0,hp:0,bar:0,links:[],gen:0});
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+let W=2400,H=1600,P=[],nodes=[],players={},me=null,info=null,uid='',E=[],F=[],hover=-1,cam={x:0,y:0},follow=true,skew=0,ws,joined=null,drag=null;
+const COL=['#7d8bb0','#ff5c5c','#4da3ff'];
+let token='';try{token=localStorage.getItem('tg_token')||'';if(!token){token=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem('tg_token',token)}}catch(e){}
+if(!token)token='t'+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+const sNow=()=>Date.now()+skew,send=o=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))};
+
+function connect(){
+ ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>{$('mode').textContent='🌐 연결됨';send({t:'hello',token});if(joined)send(joined)};
+ ws.onclose=()=>{$('mode').textContent='연결 끊김, 재연결 중…';me=null;setTimeout(connect,2000)};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t=='init'){P=m.P;W=m.W;H=m.H;return}
+  uid=m.id;skew=m.now-Date.now();
+  nodes=m.nodes.map(n=>Object.assign(blank(),n));
+  players={};m.players.forEach(p=>players[p.id]=p);
+  info=m.me;me=info?players[uid]||null:null;
+  const j=$('join');if(me&&j)j.remove();
+  recalc();hud()}}
+function hud(){if(!info)return;
+ $('lv').textContent=info.lvl;$('xb').style.width=100*info.xp/info.need+'%';
+ $('mt').textContent=info.metal;$('cr').textContent=info.crystal;$('ib').textContent=info.barrier;$('ia').textContent=info.attack;$('sp').textContent=info.sp}
+function recalc(){
+ const n=P.length;E=[];
+ for(let a=0;a<n;a++)for(let b=a+1;b<n;b++){const A=nodes[a],B=nodes[b];
+  if(A&&B&&A.o&&A.o==B.o&&(A.links.includes(b+':'+B.gen)||B.links.includes(a+':'+A.gen)))E.push([a,b])}
+ const s=new Set(E.map(e=>e[0]*100+e[1]));F=[];
+ for(const[a,b]of E)for(let c=b+1;c<n;c++)if(s.has(a*100+c)&&s.has(b*100+c)){
+  const ar=Math.abs((P[b].x-P[a].x)*(P[c].y-P[a].y)-(P[c].x-P[a].x)*(P[b].y-P[a].y))/200;
+  F.push({a,b,c,o:nodes[a].o,ar})}
+ for(const t of[1,2]){const k=t==1?'r':'b';
+  $(k+'a').textContent=Math.round(F.filter(f=>f.o==t).reduce((s,f)=>s+f.ar,0));
+  $(k+'n').textContent=nodes.filter(x=>x.o==t).length}
+}
+function posOf(p,now){
+ if(p.dest<0)return{x:p.tx,y:p.ty,at:-1};
+ const d=Math.hypot(p.tx-p.fx,p.ty-p.fy),e=(now-p.t0)/1000*p.sp;
+ if(e>=d)return{x:p.tx,y:p.ty,at:p.dest};
+ return{x:p.fx+(p.tx-p.fx)*e/d,y:p.fy+(p.ty-p.fy)*e/d,at:-1}}
+const myPos=()=>posOf(me,sNow());
+function join(team){joined={t:'join',name:$('nm').value||'플레이어',team};send(joined)}
+$('jr').onclick=()=>join(1);$('jb').onclick=()=>join(2);
+$('re').onclick=()=>follow=true;
+const act=a=>send({t:'act',a});
+const dead=n=>n.hp+n.bar<=0;
+
+function panel(){
+ const el=$('panel');if(!me||!info)return;
+ const p=myPos(),now=sNow();
+ const craft='<div class="row"><button id="c1" '+(info.metal<5||info.crystal<1?'disabled':'')+'>🛡️ 배리어 제작 (🔩5 💎1)</button><button id="c2" '+(info.metal<4||info.crystal<2?'disabled':'')+'>💥 공격 아이템 제작 (🔩4 💎2)</button></div>';
+ let top,key;
+ if(p.at<0){const s=Math.ceil(dist(p,P[me.dest])/me.sp);top='이동 중… 도착까지 약 '+s+'초';key='mv'+s}
+ else{const n=nodes[p.at],own=n.o==me.team,cdl=Math.max(0,Math.ceil(((info.cd[p.at]||0)-now)/1000));
+  const st=n.o==0?'중립 노드':own?'우리 팀 노드 (수집 보상 ↑)':'적 노드';
+  top='<b>노드 #'+(p.at+1)+'</b> · '+st+(n.o?' · 체력 '+n.hp+' / 배리어 '+n.bar:'')+'<div class="row">';
+  top+='<button id="a0" '+(cdl?'disabled':'')+'>⛏️ 수집'+(cdl?' ('+cdl+'초)':'')+'</button>';
+  if(n.o==0||(n.o!=me.team&&dead(n)))top+='<button id="a1">🚩 점령</button>';
+  if(n.o&&!own&&!dead(n))top+='<button id="a2" '+(info.attack<1?'disabled':'')+'>💥 공격 (아이템 1)</button>';
+  if(own)top+='<button id="a3" '+(info.barrier<1||n.bar>=100?'disabled':'')+'>🛡️ 배리어 설치</button><button id="a4" '+(info.metal<2||n.hp>=100?'disabled':'')+'>🔧 수리 (🔩2)</button>';
+  top+='</div>';key=[p.at,n.o,n.hp,n.bar,cdl].join()}
+ key+=[info.metal,info.crystal,info.barrier,info.attack,me.team].join();
+ if(el.dataset.s==key)return;el.dataset.s=key;
+ el.innerHTML=top+craft;
+ const bind=(id,a)=>{const b=$(id);if(b)b.onclick=()=>act(a)};
+ bind('a0','collect');bind('a1','capture');bind('a2','attack');bind('a3','barrier');bind('a4','repair');bind('c1','craftB');bind('c2','craftA');
+}
+function draw(){
+ const now=sNow();g.clearRect(0,0,VW,VH);
+ if(me&&follow){const p=myPos();cam.x+=(clamp(p.x-VW/2,0,W-VW)-cam.x)*.12;cam.y+=(clamp(p.y-VH/2,0,H-VH)-cam.y)*.12}
+ g.save();g.translate(-cam.x,-cam.y);
+ g.strokeStyle='#141c33';g.lineWidth=1;
+ for(let x=0;x<=W;x+=60){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke()}
+ for(let y=0;y<=H;y+=60){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()}
+ g.strokeStyle='#2c3858';g.strokeRect(0,0,W,H);
+ for(const f of F){g.fillStyle=f.o==1?'rgba(255,92,92,.2)':'rgba(77,163,255,.2)';g.beginPath();g.moveTo(P[f.a].x,P[f.a].y);g.lineTo(P[f.b].x,P[f.b].y);g.lineTo(P[f.c].x,P[f.c].y);g.fill()}
+ for(const[a,b]of E){g.strokeStyle=COL[nodes[a].o];g.lineWidth=2;g.beginPath();g.moveTo(P[a].x,P[a].y);g.lineTo(P[b].x,P[b].y);g.stroke()}
+ const mp=me&&myPos();
+ if(me&&hover>=0&&mp.at!=hover){g.setLineDash([6,6]);g.strokeStyle='#ffffff88';g.lineWidth=1;g.beginPath();g.moveTo(mp.x,mp.y);g.lineTo(P[hover].x,P[hover].y);g.stroke();g.setLineDash([]);
+  g.fillStyle='#fff';g.font='13px sans-serif';g.fillText((dist(mp,P[hover])/me.sp).toFixed(1)+'초',(mp.x+P[hover].x)/2+6,(mp.y+P[hover].y)/2-6)}
+ P.forEach((p,i)=>{const n=nodes[i];if(!n)return;
+  if(n.bar>0){g.strokeStyle='#f5c542';g.lineWidth=1+n.bar/25;g.setLineDash([4,3]);g.beginPath();g.arc(p.x,p.y,17,0,7);g.stroke();g.setLineDash([])}
+  g.fillStyle=COL[n.o];g.beginPath();g.arc(p.x,p.y,10,0,7);g.fill();
+  g.strokeStyle=i==hover?'#fff':'#0a0f1c';g.lineWidth=3;g.stroke();
+  if(n.o){g.fillStyle='#0a0f1c';g.fillRect(p.x-14,p.y+21,28,4);g.fillStyle=n.hp>0?'#3ddc84':'#555';g.fillRect(p.x-14,p.y+21,28*n.hp/100,4)}});
+ for(const id in players){const q=players[id],p=posOf(q,now);
+  g.fillStyle=COL[q.team];g.strokeStyle=id==uid?'#fff':'#0a0f1c';g.lineWidth=2;
+  g.beginPath();g.moveTo(p.x,p.y-11);g.lineTo(p.x+9,p.y+7);g.lineTo(p.x-9,p.y+7);g.closePath();g.fill();g.stroke();
+  g.fillStyle='#e6ebf5';g.font='12px sans-serif';g.textAlign='center';g.fillText('Lv'+q.lvl+' '+String(q.name).slice(0,8),p.x,p.y-15);g.textAlign='left'}
+ g.restore();
+ // minimap
+ const k=150/W,mw=W*k,mh=H*k,ox=VW-mw-8,oy=VH-mh-8;
+ g.fillStyle='#0a0f1ccc';g.fillRect(ox,oy,mw,mh);g.strokeStyle='#2c3858';g.strokeRect(ox,oy,mw,mh);
+ P.forEach((p,i)=>{g.fillStyle=COL[nodes[i]?nodes[i].o:0];g.fillRect(ox+p.x*k-1.5,oy+p.y*k-1.5,3,3)});
+ for(const id in players){const p=posOf(players[id],now);g.fillStyle=id==uid?'#fff':COL[players[id].team];g.fillRect(ox+p.x*k-2,oy+p.y*k-2,4,4)}
+ g.strokeStyle='#ffffff99';g.strokeRect(ox+cam.x*k,oy+cam.y*k,VW*k,VH*k);
+}
+function toWorld(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*VW/r.width+cam.x,y:(e.clientY-r.top)*VH/r.height+cam.y}}
+function hit(m){let b=-1,bd=28;P.forEach((p,i)=>{const d=dist(m,p);if(d<bd){bd=d;b=i}});return b}
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:false}});
+cv.addEventListener('pointermove',e=>{
+ if(drag&&(drag.moved||Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>6)){const k=VW/cv.getBoundingClientRect().width;
+  drag.moved=true;follow=false;cam.x=clamp(drag.cx-(e.clientX-drag.x)*k,0,W-VW);cam.y=clamp(drag.cy-(e.clientY-drag.y)*k,0,H-VH)}
+ hover=hit(toWorld(e))});
+cv.addEventListener('pointerup',e=>{
+ if(drag&&!drag.moved&&me){const i=hit(toWorld(e));if(i>=0&&myPos().at!=i)send({t:'move',i})}drag=null});
+cv.addEventListener('pointerleave',()=>{hover=-1;drag=null});
+function loop(){draw();panel();requestAnimationFrame(loop)}
+connect();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
