@@ -15,6 +15,7 @@ h1{font-size:18px;margin:4px 0 8px}
 button{background:var(--card);color:var(--fg);border:1px solid #2c3858;border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
 button:disabled{opacity:.4;cursor:default}
 canvas{width:100%;display:block;background:#0a0f1c;border-radius:10px;touch-action:none}
+#toast{display:none;background:#2a3558;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:14px}
 #panel{background:var(--card);border-radius:10px;padding:10px;margin-top:8px;min-height:64px;font-size:14px}
 #panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .xp{height:6px;background:#0a0f1c;border-radius:3px;overflow:hidden;width:90px;display:inline-block;vertical-align:middle}
@@ -33,9 +34,11 @@ p{color:var(--mut);font-size:13px;margin:8px 0}
 <div>Lv <b id="lv">1</b> <span class="xp"><i id="xb"></i></span></div>
 <div>🔩 <b id="mt">0</b> · 💎 <b id="cr">0</b> · 🛡️ <b id="ib">0</b> · 💥 <b id="ia">0</b></div>
 <div>속도 <b id="sp">50</b></div>
+<div>🔗 사거리 <b id="rg">350</b></div>
 <div id="mode">연결 중…</div>
 <button id="re">📍 내 위치</button>
 </div>
+<div id="toast"></div>
 <canvas id="c" width="800" height="520"></canvas>
 <div id="panel">노드를 클릭하면 그곳으로 이동합니다. 맵은 드래그해서 둘러볼 수 있어요.</div>
 <p>노드에 도착하면 재료를 수집할 수 있고(노드마다 25초 쿨다운), 우리 팀 노드에서는 보상이 훨씬 커요. 재료로 배리어와 공격 아이템을 제작하세요. 수집·점령·공격으로 경험치를 얻어 레벨업하면 이동속도와 공격력이 올라갑니다. 진행 상황은 이 브라우저에 저장된 정보로 이어져요.</p>
@@ -55,11 +58,13 @@ let token='';try{token=localStorage.getItem('tg_token')||'';if(!token){token=Arr
 if(!token)token='t'+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
 const sNow=()=>Date.now()+skew,send=o=>{if(ws&&ws.readyState==1)ws.send(JSON.stringify(o))};
 
+let tt;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',9000)}
 function connect(){
  ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host);
  ws.onopen=()=>{$('mode').textContent='🌐 연결됨';send({t:'hello',token});if(joined)send(joined)};
  ws.onclose=()=>{$('mode').textContent='연결 끊김, 재연결 중…';me=null;setTimeout(connect,2000)};
  ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t=='msg'){toast(m.text);return}
   if(m.t=='init'){P=m.P;W=m.W;H=m.H;return}
   uid=m.id;skew=m.now-Date.now();
   nodes=m.nodes.map(n=>Object.assign(blank(),n));
@@ -69,7 +74,7 @@ function connect(){
   recalc();hud()}}
 function hud(){if(!info)return;
  $('lv').textContent=info.lvl;$('xb').style.width=100*info.xp/info.need+'%';
- $('mt').textContent=info.metal;$('cr').textContent=info.crystal;$('ib').textContent=info.barrier;$('ia').textContent=info.attack;$('sp').textContent=info.sp}
+ $('mt').textContent=info.metal;$('cr').textContent=info.crystal;$('ib').textContent=info.barrier;$('ia').textContent=info.attack;$('sp').textContent=info.sp;$('rg').textContent=info.range}
 function recalc(){
  const n=P.length;E=[];
  for(let a=0;a<n;a++)for(let b=a+1;b<n;b++){const A=nodes[a],B=nodes[b];
@@ -94,11 +99,15 @@ $('re').onclick=()=>follow=true;
 const act=a=>send({t:'act',a});
 const dead=n=>n.hp+n.bar<=0;
 
+function mkPv(at){const mine=[];P.forEach((q,j)=>{if(j!=at&&nodes[j]&&nodes[j].o==me.team)mine.push(j)});
+ if(!mine.length)return'';mine.sort((a,b)=>dist(P[at],P[a])-dist(P[at],P[b]));
+ const j=mine[0],d=Math.round(dist(P[at],P[j])),r=info.range;
+ return '<div style="color:var(--mut);margin-top:6px">🔗 가장 가까운 우리 팀 노드 #'+(j+1)+'까지 '+d+' · 사거리 '+r+' → '+(d<=r?'연결 가능':(d-r)+' 부족')+'</div>'}
 function panel(){
  const el=$('panel');if(!me||!info)return;
  const p=myPos(),now=sNow();
  const craft='<div class="row"><button id="c1" '+(info.metal<5||info.crystal<1?'disabled':'')+'>🛡️ 배리어 제작 (🔩5 💎1)</button><button id="c2" '+(info.metal<4||info.crystal<2?'disabled':'')+'>💥 공격 아이템 제작 (🔩4 💎2)</button></div>';
- let top,key;
+ let top,key,pv='';
  if(p.at<0){const s=Math.ceil(dist(p,P[me.dest])/me.sp);top='이동 중… 도착까지 약 '+s+'초';key='mv'+s}
  else{const n=nodes[p.at],own=n.o==me.team,cdl=Math.max(0,Math.ceil(((info.cd[p.at]||0)-now)/1000));
   const st=n.o==0?'중립 노드':own?'우리 팀 노드 (수집 보상 ↑)':'적 노드';
@@ -106,13 +115,13 @@ function panel(){
   top+='<button id="a0" '+(cdl?'disabled':'')+'>⛏️ 수집'+(cdl?' ('+cdl+'초)':'')+'</button>';
   if(n.o==0||(n.o!=me.team&&dead(n)))top+='<button id="a1">🚩 점령</button>';
   if(n.o&&!own&&!dead(n))top+='<button id="a2" '+(info.attack<1?'disabled':'')+'>💥 공격 (아이템 1)</button>';
-  if(own)top+='<button id="a3" '+(info.barrier<1||n.bar>=100?'disabled':'')+'>🛡️ 배리어 설치</button><button id="a4" '+(info.metal<2||n.hp>=100?'disabled':'')+'>🔧 수리 (🔩2)</button>';
-  top+='</div>';key=[p.at,n.o,n.hp,n.bar,cdl].join()}
+  if(own)top+='<button id="a3" '+(info.barrier<1||n.bar>=100?'disabled':'')+'>🛡️ 배리어 설치</button><button id="a4" '+(info.metal<2||n.hp>=100?'disabled':'')+'>🔧 수리 (🔩2)</button><button id="a5">🔗 연결 시도</button>';
+  top+='</div>';pv=(own||n.o==0||dead(n))?mkPv(p.at):'';top+=pv;key=[p.at,n.o,n.hp,n.bar,cdl].join()+pv}
  key+=[info.metal,info.crystal,info.barrier,info.attack,me.team].join();
  if(el.dataset.s==key)return;el.dataset.s=key;
  el.innerHTML=top+craft;
  const bind=(id,a)=>{const b=$(id);if(b)b.onclick=()=>act(a)};
- bind('a0','collect');bind('a1','capture');bind('a2','attack');bind('a3','barrier');bind('a4','repair');bind('c1','craftB');bind('c2','craftA');
+ bind('a0','collect');bind('a1','capture');bind('a2','attack');bind('a3','barrier');bind('a4','repair');bind('a5','link');bind('c1','craftB');bind('c2','craftA');
 }
 function draw(){
  const now=sNow();g.clearRect(0,0,VW,VH);
@@ -125,6 +134,7 @@ function draw(){
  for(const f of F){g.fillStyle=f.o==1?'rgba(255,92,92,.2)':'rgba(77,163,255,.2)';g.beginPath();g.moveTo(P[f.a].x,P[f.a].y);g.lineTo(P[f.b].x,P[f.b].y);g.lineTo(P[f.c].x,P[f.c].y);g.fill()}
  for(const[a,b]of E){g.strokeStyle=COL[nodes[a].o];g.lineWidth=2;g.beginPath();g.moveTo(P[a].x,P[a].y);g.lineTo(P[b].x,P[b].y);g.stroke()}
  const mp=me&&myPos();
+ if(me&&info&&mp.at>=0){g.setLineDash([3,6]);g.strokeStyle=COL[me.team]+'66';g.lineWidth=1;g.beginPath();g.arc(mp.x,mp.y,info.range,0,7);g.stroke();g.setLineDash([])}
  if(me&&hover>=0&&mp.at!=hover){g.setLineDash([6,6]);g.strokeStyle='#ffffff88';g.lineWidth=1;g.beginPath();g.moveTo(mp.x,mp.y);g.lineTo(P[hover].x,P[hover].y);g.stroke();g.setLineDash([]);
   g.fillStyle='#fff';g.font='13px sans-serif';g.fillText((dist(mp,P[hover])/me.sp).toFixed(1)+'초',(mp.x+P[hover].x)/2+6,(mp.y+P[hover].y)/2-6)}
  P.forEach((p,i)=>{const n=nodes[i];if(!n)return;
