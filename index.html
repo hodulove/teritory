@@ -60,6 +60,17 @@ p{color:var(--mut);font-size:13px;margin:8px 0}
 .hint{color:var(--mut);margin-top:6px;font-size:13px}
 button small{display:block;font-size:11px;color:var(--mut)}
 #chat{display:none;background:var(--card);border-radius:10px;padding:8px;margin-top:8px;font-size:13px}
+#side{min-width:0}
+#inv{background:var(--card);border-radius:10px;padding:10px;margin-top:8px;font-size:13px;display:none}
+#inv .ir{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+#inv .ir:first-child{margin-top:0}
+#inv .ih{color:var(--mut);width:100%;font-size:12px}
+.chip{background:#0a0f1c;border:1px solid #2c3858;border-radius:6px;padding:3px 8px}
+.chip b{font-weight:700}
+#online{margin-bottom:6px;font-size:12.5px}
+#online .oh{color:var(--mut);margin-bottom:4px}
+#online .ol{display:flex;flex-wrap:wrap;gap:4px}
+#online .op{background:#0a0f1c;border-radius:6px;padding:2px 7px}
 #clog{height:110px;overflow-y:auto;background:#0a0f1c;border-radius:8px;padding:6px 8px;line-height:1.5;word-break:break-all}
 #clog div{margin:1px 0}#clog .tm{color:#7fe3a2}
 #crow{display:flex;gap:6px;margin-top:6px}
@@ -68,7 +79,7 @@ button small{display:block;font-size:11px;color:var(--mut)}
 @media (min-width:1100px) and (pointer:fine){
 .wide .w{max-width:1600px;display:grid;grid-template-columns:300px minmax(0,1fr) 320px;grid-template-rows:auto auto auto 1fr;grid-template-areas:"bar bar bar" "toast toast toast" "bal cv panel" "chat cv panel";column-gap:12px;align-items:start}
 .wide .bar{grid-area:bar}.wide #toast{grid-area:toast}.wide #bal{grid-area:bal;margin-bottom:8px}.wide #chat{grid-area:chat;margin-top:0}
-.wide canvas{grid-area:cv;min-width:0}.wide #panel{grid-area:panel;margin-top:0}
+.wide canvas{grid-area:cv;min-width:0}.wide #side{grid-area:panel}.wide #panel{margin-top:0}
 .wide #clog{height:260px}
 }
 </style>
@@ -95,8 +106,8 @@ button small{display:block;font-size:11px;color:var(--mut)}
 </div>
 <div id="toast"></div>
 <canvas id="c" width="800" height="520"></canvas>
-<div id="panel">노드를 클릭하면 그곳으로 이동합니다. 맵은 드래그해서 둘러볼 수 있어요.</div>
-<div id="chat"><div id="clog"></div><form id="crow" autocomplete="off"><button type="button" id="cch">전체</button><input id="cin" maxlength="100" placeholder="메시지 입력"><button type="submit">보내기</button></form></div>
+<div id="side"><div id="panel">노드를 클릭하면 그곳으로 이동합니다. 맵은 드래그해서 둘러볼 수 있어요.</div><div id="inv"></div></div>
+<div id="chat"><div id="online"></div><div id="clog"></div><form id="crow" autocomplete="off"><button type="button" id="cch">전체</button><input id="cin" maxlength="100" placeholder="메시지 입력"><button type="submit">보내기</button></form></div>
 <div id="join">
 <div style="font-size:18px">팀을 선택하세요</div>
 <input id="nm" maxlength="8" placeholder="닉네임">
@@ -365,7 +376,7 @@ function connect(){
  ws.onopen=()=>{$('mode').textContent=ws.local?'🧪 로컬 테스트 모드 (혼자, 저장 안 됨)':'🌐 연결됨';send({t:'hello',token});if(joined)send(joined)};
  ws.onclose=()=>{$('mode').textContent='연결 끊김, 재연결 중…';me=null;setTimeout(connect,2000)};
  ws.onmessage=e=>{const m=JSON.parse(e.data);
-  if(m.t=='msg'){toast(m.text);return}
+  if(m.t=='msg'){if(!/^(🚩|🔗 링크|⛏️)/.test(m.text))toast(m.text);return}
   if(m.t=='chat'){addChat(m);return}
   if(m.t=='chatlog'){$('clog').innerHTML='';m.log.forEach(addChat);return}
   if(m.t=='init'){P=m.P;W=m.W;H=m.H;TB=m.TB||[];TA=m.TA||[];NL=m.NL||[];LVT=m.LVT||[];XPG=m.XPG||{};REW=m.REW||{};CDMS=m.CD||25000;return}
@@ -463,11 +474,11 @@ function panel(){
  const p=myPos(),now=sNow();
  const craft=craftRow('🛡️ 배리어 제작',TB,'craftB',t=>'강도 '+t.add)+craftRow('💥 공격 아이템 제작',TA,'craftA',t=>'피해 '+t.dmg);
  let top,key,cdl=0;
- if(p.at<0){const s=Math.ceil(dist(p,P[me.dest])/me.sp);top='이동 중… 도착까지 약 '+s+'초';key='mv'+s}
+ if(p.at<0){const s=Math.ceil(dist(p,P[me.dest])/me.sp);top='이동 중… 도착까지 약 '+s+'초<div id="ninfo"></div>';key='mv'+s}
  else{const at=p.at,n=nodes[at],own=n.o==me.team;
   cdl=Math.max(0,Math.ceil(((info.cd[at]||0)-now)/1000));
   const links=E.filter(e=>e[0]==at||e[1]==at).length;
-  top=nodeInfo(at,n,links)+'<div class="row">';
+  top='<div id="ninfo"></div><div class="row">';
   top+='<button id="cbtn" data-a="collect" '+(cdl?'disabled':'')+'>⛏️ 수집</button>';
   if(n.o==0||(!own&&dead(n)))top+='<button data-a="capture">🚩 점령</button>';
   if(own)top+='<button data-a="repair" '+(info.metal<2||n.hp>=100?'disabled':'')+'>🔧 수리 (🔩2)</button><button data-a="link">🔗 연결</button>';
@@ -486,6 +497,11 @@ function panel(){
  key+='|'+[info.metal,info.crystal,info.bi.join(),info.ai.join(),info.lvl,me.team].join('|');
  if(el.dataset.s!=key){el.dataset.s=key;el.innerHTML=top+craft;
   el.querySelectorAll('button[data-a]').forEach(b=>{b.onclick=()=>act(b.dataset.a,+(b.dataset.k||0))})}
+ const sh=hover>=0?hover:p.at,ni=$('ninfo');
+ if(ni){let h='',k='-';if(sh>=0&&nodes[sh]){const n=nodes[sh],ln=E.filter(e=>e[0]==sh||e[1]==sh).length;
+   k=[sh,n.o,n.hp,n.bar,n.bt||0,n.gen,n.by,n.t,ln,me.team,dead(n)].join('|')+(n.bs||[]).map(b=>b.k+':'+b.v+':'+b.by).join(',');
+   if(ni.dataset.s!=k)h=nodeInfo(sh,n,ln)}
+  if(ni.dataset.s!=k){ni.dataset.s=k;ni.innerHTML=h}}
  const cb=$('cbtn');if(cb){cb.disabled=cdl>0;cb.textContent='⛏️ 수집'+(cdl?' ('+cdl+'초)':'')}
  const ag=$('age');if(ag){const t=+ag.dataset.t;ag.textContent=t?fmtAge(sNow()-t):'알 수 없음'}
  const nl=$('nlv');if(nl&&NL.length){const t=+nl.dataset.t,L=nodeLv({o:1,t},sNow());let x='노드 Lv'+L+' · 수집 보상 ×'+NL[L-1].mul;
@@ -525,13 +541,19 @@ function draw(){
 }
 function toWorld(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*VW/r.width/zoom+cam.x,y:(e.clientY-r.top)*VH/r.height/zoom+cam.y}}
 function hit(m){let b=-1,bd=clamp((mob?38:28)/zoom,mob?22:16,mob?64:56);P.forEach((p,i)=>{const d=dist(m,p);if(d<bd){bd=d;b=i}});return b}
-const tp=new Map();let pinch=null,sel=-1;
+const tp=new Map();let pinch=null,sel=-1,mmDrag=false;
+function mmPos(e){const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*VW/r.width,y=(e.clientY-r.top)*VH/r.height,k=(mob?100:150)/W,mw=W*k,mh=H*k,ox=VW-mw-8,oy=VH-mh-8;
+ return{x,y,k,ox,oy,mw,mh,inside:x>=ox&&x<=ox+mw&&y>=oy&&y<=oy+mh}}
+function mmJump(e){const m=mmPos(e),wx=clamp((m.x-m.ox)/m.k,0,W),wy=clamp((m.y-m.oy)/m.k,0,H);
+ follow=false;cam.x=wx-VW/zoom/2;cam.y=wy-VH/zoom/2;clampCam()}
 cv.addEventListener('pointerdown',e=>{
+ if(mmPos(e).inside){mmDrag=true;hover=-1;mmJump(e);return}
  if(e.pointerType==='touch'){tp.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(tp.size>=2){const[a,b]=[...tp.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y)||1,z:zoom};drag=null;return}}
  drag={x:e.clientX,y:e.clientY,cx:cam.x,cy:cam.y,moved:false}});
 cv.addEventListener('pointermove',e=>{
  const touch=e.pointerType==='touch';
+ if(mmDrag){mmJump(e);return}
  if(touch){if(!tp.has(e.pointerId))return;tp.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pinch&&tp.size>=2){const[a,b]=[...tp.values()];const d=Math.hypot(a.x-b.x,a.y-b.y),r=cv.getBoundingClientRect();
    follow=false;zoomBy(clamp(pinch.z*d/pinch.d,0.25,2.5)/zoom,((a.x+b.x)/2-r.left)*VW/r.width,((a.y+b.y)/2-r.top)*VH/r.height);return}}
@@ -540,13 +562,14 @@ cv.addEventListener('pointermove',e=>{
  if(!touch)hover=hit(toWorld(e))});
 cv.addEventListener('pointerup',e=>{
  const touch=e.pointerType==='touch';
+ if(mmDrag){mmDrag=false;return}
  if(touch){tp.delete(e.pointerId);if(pinch){if(tp.size<2)pinch=null;drag=null;return}}
  if(drag&&!drag.moved&&me){const i=hit(toWorld(e));
   if(touch){if(i>=0&&myPos().at!=i&&sel!=i){sel=hover=i}else{if(i>=0&&myPos().at!=i)send({t:'move',i});sel=hover=-1}}
   else if(i>=0&&myPos().at!=i)send({t:'move',i})}
  drag=null});
-cv.addEventListener('pointercancel',e=>{tp.delete(e.pointerId);if(tp.size<2)pinch=null;drag=null});
-cv.addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')hover=-1;drag=null});
+cv.addEventListener('pointercancel',e=>{mmDrag=false;tp.delete(e.pointerId);if(tp.size<2)pinch=null;drag=null});
+cv.addEventListener('pointerleave',e=>{mmDrag=false;if(e.pointerType!=='touch')hover=-1;drag=null});
 cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();
  zoomBy(e.deltaY<0?1.15:1/1.15,(e.clientX-r.left)*VW/r.width,(e.clientY-r.top)*VH/r.height)},{passive:false});
 const fmt=n=>Number(n).toLocaleString('ko-KR');
@@ -604,7 +627,20 @@ function addChat(m){const l=$('clog'),near=l.scrollHeight-l.scrollTop-l.clientHe
  while(l.children.length>60)l.firstChild.remove();if(near)l.scrollTop=l.scrollHeight}
 $('cch').onclick=()=>{cch=cch=='all'?'team':'all';$('cch').textContent=cch=='all'?'전체':'팀'};
 $('crow').onsubmit=e=>{e.preventDefault();const v=$('cin').value.trim();if(v){send({t:'chat',text:v,ch:cch});$('cin').value=''}};
-function loop(){$('chat').style.display=me?'block':'none';draw();panel();requestAnimationFrame(loop)}
+let lastInv='',lastOn='';
+function sideUpd(){
+ const inv=$('inv');
+ if(!me||!info){inv.style.display='none';return}
+ inv.style.display='block';
+ const row=(t,a)=>{const c=a.map((n,i)=>n>0?'<span class="chip">T'+(i+1)+' <b>×'+n+'</b></span>':'').join('');return '<div class="ih">'+t+'</div>'+(c||'<span style="color:var(--mut)">없음</span>')};
+ const h='<div class="ir">'+row('🛡️ 보유 배리어',info.bi||[])+'</div><div class="ir">'+row('💥 보유 공격 아이템',info.ai||[])+'</div>';
+ if(h!==lastInv){lastInv=h;inv.innerHTML=h}
+ const ps=Object.values(players).sort((a,b)=>b.lvl-a.lvl||String(a.name).localeCompare(String(b.name)));
+ const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const o='<div class="oh">👥 접속 중 '+ps.length+'명</div><div class="ol">'+ps.map(p=>'<span class="op" style="color:'+COL[p.team]+(p.id==uid?';outline:1px solid '+COL[p.team]:'')+'">Lv'+p.lvl+' '+esc(p.name)+'</span>').join('')+'</div>';
+ if(o!==lastOn){lastOn=o;$('online').innerHTML=o}
+}
+function loop(){$('chat').style.display=me?'block':'none';sideUpd();draw();panel();requestAnimationFrame(loop)}
 layout();connect();requestAnimationFrame(loop);
 </script>
 </body>
