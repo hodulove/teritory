@@ -65,6 +65,12 @@ button small{display:block;font-size:11px;color:var(--mut)}
 #crow{display:flex;gap:6px;margin-top:6px}
 #cin{flex:1;min-width:0;background:#0a0f1c;color:var(--fg);border:1px solid #2c3858;border-radius:8px;padding:8px 10px;font-size:16px}
 #crow button{padding:8px 10px;white-space:nowrap}
+@media (min-width:1100px) and (pointer:fine){
+.wide .w{max-width:1600px;display:grid;grid-template-columns:300px minmax(0,1fr) 320px;grid-template-rows:auto auto auto 1fr;grid-template-areas:"bar bar bar" "toast toast toast" "bal cv panel" "chat cv panel";column-gap:12px;align-items:start}
+.wide .bar{grid-area:bar}.wide #toast{grid-area:toast}.wide #bal{grid-area:bal;margin-bottom:8px}.wide #chat{grid-area:chat;margin-top:0}
+.wide canvas{grid-area:cv;min-width:0}.wide #panel{grid-area:panel;margin-top:0}
+.wide #clog{height:260px}
+}
 </style>
 </head>
 <body>
@@ -414,8 +420,9 @@ function zoomBy(f,sx=VW/2,sy=VH/2){const wx=sx/zoom+cam.x,wy=sy/zoom+cam.y;
  zoom=clamp(zoom*f,0.25,2.5);cam.x=wx-sx/zoom;cam.y=wy-sy/zoom;clampCam()}
 function layout(){
  mob=matchMedia('(pointer:coarse)').matches||innerWidth<640;
- if(!mob){VW=800;VH=520;DPR=1;cv.width=800;cv.height=520;cv.style.height='';g.setTransform(1,0,0,1,0,0);clampCam();return}
- cv.style.height='';const cw=Math.round(cv.getBoundingClientRect().width)||360,ch=Math.round(Math.max(320,Math.min(innerHeight*.6,720)));
+ const wide=!mob&&innerWidth>=1100;document.documentElement.classList.toggle('wide',wide);
+ if(!mob&&!wide){VW=800;VH=520;DPR=1;cv.width=800;cv.height=520;cv.style.height='';g.setTransform(1,0,0,1,0,0);clampCam();return}
+ cv.style.height='';const cw=Math.round(cv.getBoundingClientRect().width)||360,ch=wide?Math.round(Math.max(520,Math.min(innerHeight-130,900))):Math.round(Math.max(320,Math.min(innerHeight*.6,720)));
  VW=cw;VH=ch;DPR=Math.min(devicePixelRatio||1,3);cv.width=Math.round(cw*DPR);cv.height=Math.round(ch*DPR);cv.style.height=ch+'px';g.setTransform(DPR,0,0,DPR,0,0);clampCam()}
 addEventListener('resize',layout);addEventListener('orientationchange',()=>setTimeout(layout,200));
 $('zi').onclick=()=>zoomBy(1.25);$('zo').onclick=()=>zoomBy(1/1.25);
