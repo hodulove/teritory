@@ -15,11 +15,11 @@ const ri = n => Math.floor(Math.random() * n);
 try {
   const d = JSON.parse(fs.readFileSync(SAVE, 'utf8'));
   if (d.nodes && d.nodes.length === P.length) nodes = d.nodes;
-  for (const r of d.recs || []) players.set(r.token, { ...r, online: false });
+  for (const r of d.recs || []) players.set(r.token, { ...r, online: false, conns: 0 });
   console.log('loaded', players.size, 'players');
 } catch (e) {}
 function save() {
-  try { fs.writeFileSync(SAVE, JSON.stringify({ nodes, recs: [...players.values()].map(r => ({ ...r, online: false })) })); } catch (e) {}
+  try { fs.writeFileSync(SAVE, JSON.stringify({ nodes, recs: [...players.values()].map(r => ({ ...r, online: false, conns: 0 })) })); } catch (e) {}
 }
 setInterval(save, 30000);
 process.on('SIGTERM', () => { save(); process.exit(0); });
@@ -104,15 +104,16 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t == 'hello') {
       if (typeof m.token !== 'string' || m.token.length < 8 || m.token.length > 64) return;
+      if (ws.rec) return;
       ws.token = m.token;
       const r = players.get(m.token);
-      if (r) { ws.rec = r; r.online = true; }
+      if (r) { ws.rec = r; r.conns = (r.conns || 0) + 1; r.online = true; }
     } else if (m.t == 'join') {
       if (ws.rec || !ws.token || (m.team != 1 && m.team != 2)) return;
       const s = P.map((_, i) => i).sort((a, b) => P[a].x - P[b].x), i = m.team == 1 ? s[0] : s[N - 1];
       const r = { token: ws.token, id: ws.pid, name: String(m.name || '플레이어').slice(0, 8), team: m.team,
         fx: P[i].x, fy: P[i].y, tx: P[i].x, ty: P[i].y, t0: 0, dest: i, sp: BASE_SP,
-        lvl: 1, xp: 0, metal: 5, crystal: 1, barrier: 0, attack: 0, cd: {}, online: true };
+        lvl: 1, xp: 0, metal: 5, crystal: 1, barrier: 0, attack: 0, cd: {}, online: true, conns: 1 };
       players.set(ws.token, r); ws.rec = r;
     } else if (ws.rec && m.t == 'move') {
       const i = m.i | 0; if (i < 0 || i >= N) return;
@@ -123,7 +124,7 @@ wss.on('connection', ws => {
     } else return;
     broadcast();
   });
-  ws.on('close', () => { if (ws.rec) ws.rec.online = false; broadcast(); });
+  ws.on('close', () => { if (ws.rec) { ws.rec.conns = Math.max(0, (ws.rec.conns || 1) - 1); if (ws.rec.conns === 0) ws.rec.online = false; } broadcast(); });
 });
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log('listening on ' + PORT));
